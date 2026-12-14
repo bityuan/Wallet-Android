@@ -52,7 +52,8 @@ public class FzmX509TrustManager implements X509TrustManager {
      */
     @Override
     public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-        return;
+        // [SECURITY] 恢复真实校验（原实现直接 return，等于信任任意证书）
+        standardTrustManager.checkServerTrusted(chain, authType);
    /*     if (BuildConfig.DEBUG) {
             // 调试环境不做证书验证
             return;

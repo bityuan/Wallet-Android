@@ -19,3 +19,14 @@ local.properties
 /libBase/src/main/java/com/fzm/wallet/sdk/IPConfig.kt
 /help.txt
 
+# 本地打包脚本和构建日志（含签名流程配置，勿提交）
+build-mydao-release.bat
+build-mydao-release.ps1
+build-release.log
+
+# 各渠道本地发布归档（含大 APK，勿提交；分发走 S3）
+/app/*/release/
+
+# VS Code 本地历史快照（本地垃圾文件，勿提交）
+.history/
+

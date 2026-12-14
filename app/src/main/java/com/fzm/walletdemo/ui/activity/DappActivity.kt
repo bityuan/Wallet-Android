@@ -50,13 +50,15 @@ import com.fzm.wallet.sdk.net.walletQualifier
 import com.fzm.wallet.sdk.repo.WalletRepository
 import com.fzm.wallet.sdk.utils.AESForPayUtil
 import com.fzm.wallet.sdk.utils.GoWallet
-import com.fzm.wallet.sdk.utils.MMkvUtil
 import com.fzm.wallet.sdk.utils.StatusBarUtil
 import com.fzm.walletdemo.BuildConfig
 import com.fzm.walletdemo.R
 import com.fzm.walletdemo.databinding.ActivityDappBinding
 import com.fzm.walletdemo.databinding.DialogDappBottomBinding
 import com.fzm.walletdemo.databinding.DialogDappWalletsBinding
+import com.fzm.walletdemo.meta.WalletSigner
+import com.fzm.walletdemo.meta.Web3Interface
+import com.fzm.walletdemo.meta.Web3InterfaceListener
 import com.fzm.walletdemo.ui.JsApi
 import com.fzm.walletdemo.ui.JsWCApi
 import com.fzm.walletdemo.wcv2.CreateTran
@@ -83,11 +85,27 @@ import com.zhy.adapter.recyclerview.base.ViewHolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.jetbrains.anko.toast
+import org.json.JSONArray
 import org.json.JSONObject
 import org.koin.android.ext.android.inject
 import org.litepal.LitePal
 import org.litepal.extension.find
+import org.web3j.abi.FunctionEncoder
+import org.web3j.abi.FunctionReturnDecoder
+import org.web3j.abi.TypeReference
+import org.web3j.abi.datatypes.Function
+import org.web3j.abi.datatypes.Utf8String
+import org.web3j.crypto.Credentials
+import org.web3j.crypto.Sign
+import org.web3j.crypto.StructuredDataEncoder
 import org.web3j.protocol.Web3j
 import org.web3j.protocol.core.DefaultBlockParameterName
 import org.web3j.protocol.core.methods.request.Transaction
@@ -99,7 +117,11 @@ import wallet.core.jni.Hash
 import wallet.core.jni.PrivateKey
 import walletapi.Walletapi
 import wendu.dsbridge.DWebView
+import java.io.IOException
+import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.RoundingMode
+import kotlin.concurrent.thread
 import kotlin.math.pow
 
 
@@ -207,37 +229,15 @@ class DappActivity : AppCompatActivity() {
     }
 
     private fun configChainNet() {
-        val chainNet = MMkvUtil.decodeInt(GoWallet.CHAIN_NET)
-        when (chainNet) {
-            0 -> {
-                val addr = GoWallet.getChain("ETH")?.address
-                addr?.let {
-                    currentAddress = it
-                    address = Address(it)
-                    nodeUrl = GoWallet.WEB3_BTY
-                    chainId = GoWallet.CHAIN_ID_BTY_L
-                }
-            }
-
-            1 -> {
-                val addr = GoWallet.getChain("ETH")?.address
-                addr?.let {
-                    currentAddress = it
-                    address = Address(it)
-                    nodeUrl = GoWallet.WEB3_ETH
-                    chainId = GoWallet.CHAIN_ID_ETH_L
-                }
-            }
-
-            2 -> {
-                val addr = GoWallet.getChain("ETH")?.address
-                addr?.let {
-                    currentAddress = it
-                    address = Address(it)
-                    nodeUrl = GoWallet.WEB3_BNB
-                    chainId = GoWallet.CHAIN_ID_BNB_L
-                }
-            }
+        //默认使用 BTY 链（2999），DApp 需要时通过 wallet_switchEthereumChain 切换
+        chainId = GoWallet.CHAIN_ID_BTY_L
+        chainName = GoWallet.CHAIN_ID_MAPS_L[chainId]
+        nodeUrl = GoWallet.getWeb3UrlL(chainId)
+        val addrChain = GoWallet.CHAIN_ID_MAPS_ADDR[chainId]
+        val addr = addrChain?.let { GoWallet.getChain(it)?.address }
+        addr?.let {
+            currentAddress = it
+            address = Address(it)
         }
     }
 
@@ -274,6 +274,10 @@ class DappActivity : AppCompatActivity() {
         DWebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         binding.webDapp.addJavascriptObject(JsApi(binding.webDapp, this), null)
         binding.webDapp.addJavascriptInterface(JsWCApi(binding.webDapp, this, jsListener), "alpha")
+        //注入 EIP-1193 Provider 的原生桥（window.ethereum => AndroidHost.callNative）
+        binding.webDapp.addJavascriptInterface(
+            Web3Interface(this, binding.webDapp, web3InterfaceListener), "AndroidHost"
+        )
         binding.webDapp.settings.javaScriptEnabled = true
         binding.webDapp.settings.domStorageEnabled = true
         //解决http图片不显示
@@ -348,6 +352,8 @@ class DappActivity : AppCompatActivity() {
                         chainId = initChainId
                         dWebView.clearCache(true)
                         if (!redirect) {
+                            //优先注入EIP-1193 Provider（Object.defineProperty防止被后续脚本覆盖）
+                            injectWeb3Provider(view)
                             internalClient.let {
                                 view.evaluateJavascript(it.getProviderString(view), null)
                                 view.evaluateJavascript(it.getInitString(view), null)
@@ -372,6 +378,38 @@ class DappActivity : AppCompatActivity() {
                         }
                         redirect = false
                         loadingError = false
+                        //onPageFinished 兜底注入
+                        injectWeb3Provider(view)
+                    }
+
+                    //API 23+: 页面内容首次可见时注入（早于onPageFinished）
+                    override fun onPageCommitVisible(view: WebView, url: String?) {
+                        super.onPageCommitVisible(view, url)
+                        injectWeb3Provider(view)
+                    }
+
+                    //读取 assets/js/provider.js 注入 window.ethereum
+                    private fun injectWeb3Provider(view: WebView) {
+                        try {
+                            val input = assets.open("js/provider.js")
+                            val buffer = ByteArray(input.available())
+                            input.read(buffer)
+                            input.close()
+                            view.evaluateJavascript(String(buffer), null)
+                            //注入初始链/账户状态，部分DApp会同步读取 chainId / selectedAddress
+                            val initState = buildString {
+                                append("if (window.ethereum) {")
+                                append("window.ethereum.chainId = '${chainIdHex()}';")
+                                append("window.ethereum.networkVersion = '$chainId';")
+                                if (currentAddress.isNotEmpty()) {
+                                    append("window.ethereum.selectedAddress = '$currentAddress';")
+                                }
+                                append("}")
+                            }
+                            view.evaluateJavascript(initState, null)
+                        } catch (e: IOException) {
+                            e.printStackTrace()
+                        }
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
@@ -993,7 +1031,8 @@ class DappActivity : AppCompatActivity() {
                 wallet.let { w ->
                     val fid = result.extData.fid
                     val password = AESForPayUtil.decrypt(fid, w.fingerPassword)
-                    if (password == null) {
+                    // [SECURITY] 指纹解出的密码必须与钱包密码一致，否则会拿错误密码去解助记词/私钥
+                    if (password == null || !GoWallet.checkPasswd(password, w.password)) {
                         toast(getString(com.fzm.walletmodule.R.string.veriry_finger_opened))
                     } else {
                         toast(getString(com.fzm.walletmodule.R.string.verify_suc))
@@ -1028,7 +1067,8 @@ class DappActivity : AppCompatActivity() {
                 wallet.let { w ->
                     val fid = result.extData.fid
                     val password = AESForPayUtil.decrypt(fid, w.fingerPassword)
-                    if (password == null) {
+                    // [SECURITY] 指纹解出的密码必须与钱包密码一致，否则会拿错误密码去解助记词/私钥
+                    if (password == null || !GoWallet.checkPasswd(password, w.password)) {
                         toast(getString(com.fzm.walletmodule.R.string.veriry_finger_opened))
                     } else {
                         toast(getString(com.fzm.walletmodule.R.string.verify_suc))
@@ -1207,6 +1247,721 @@ class DappActivity : AppCompatActivity() {
         loading.dismiss()
         msgPwdDialog?.dismiss()
         messageDialog?.dismiss()
+    }
+
+
+    //---------------------------------------meta web3 interface（window.ethereum）-------------------------------------------
+
+    private var metaPayDialog: AlertDialog? = null
+    private var metaApproveDialog: AlertDialog? = null
+
+    private fun chainIdHex(): String {
+        return "0x" + java.lang.Long.toHexString(chainId)
+    }
+
+    //给H5的 window.ethereum._onResponse 回调（主线程执行）
+    private fun sendToJs(id: String, result: String) {
+        binding.webDapp.post {
+            binding.webDapp.evaluateJavascript(
+                "window.ethereum._onResponse('$id', $result, null)", null
+            )
+        }
+    }
+
+    private fun sendToJsError(id: String, message: String) {
+        binding.webDapp.post {
+            val errorJson = "{\"code\": -32603, \"message\": \"$message\"}"
+            binding.webDapp.evaluateJavascript(
+                "window.ethereum._onResponse('$id', null, $errorJson)", null
+            )
+        }
+    }
+
+    private fun sendErrorToJs(id: String, code: Int, message: String) {
+        // 构造符合 EIP-1193 的错误对象给 _onResponse 的第三个参数
+        val errorJson = "{\"code\": $code, \"message\": \"$message\"}"
+        val js = "window.ethereum._onResponse('$id', null, $errorJson);"
+        binding.webDapp.post { binding.webDapp.evaluateJavascript(js, null) }
+    }
+
+    /** 校验密码并获取当前钱包的ETH私钥（需在子线程调用） */
+    private fun getEthPrivKey(password: String): String? {
+        return try {
+            val wallet = LitePal.find<PWallet>(MyWallet.getId(), true) ?: return null
+            when (wallet.type) {
+                PWallet.TYPE_NOMAL -> {
+                    if (!GoWallet.checkPasswd(password, wallet.password)) {
+                        null
+                    } else {
+                        val bPassword = GoWallet.encPasswd(password)
+                        val mnem: String = GoWallet.decMenm(bPassword!!, wallet.mnem)
+                        if (mnem.isEmpty()) null else GoWallet.getPrikey("ETH", mnem)
+                    }
+                }
+
+                PWallet.TYPE_PRI_KEY -> wallet.coinList[0].getPrivkey(password)
+
+                else -> null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    //meta流程的密码输入框
+    private fun showMetaPwdDialog(onPassword: (String) -> Unit) {
+        val bindingDialog = DialogPwdBinding.inflate(layoutInflater)
+        val dialog = AlertDialog.Builder(this).setView(bindingDialog.root).create().apply {
+            window?.setBackgroundDrawableResource(android.R.color.transparent)
+            show()
+        }
+        bindingDialog.ivClose.setOnClickListener {
+            dialog.dismiss()
+        }
+        bindingDialog.btnOk.setOnClickListener {
+            val password = bindingDialog.etInput.text.toString()
+            if (password.isEmpty()) {
+                toast(getString(R.string.my_wallet_password_tips))
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            onPassword(password)
+        }
+    }
+
+    private val web3InterfaceListener = object : Web3InterfaceListener {
+
+        override fun ethAccounts(id: String) {
+            try {
+                sendToJs(id, "[\"$address\"]")
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        override fun ethCoinbase(id: String) {
+            try {
+                //eth_coinbase 返回单个地址字符串（不是数组）
+                sendToJs(id, "\"$address\"")
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        override fun ethChainId(id: String) {
+            try {
+                sendToJs(id, "\"${chainIdHex()}\"")
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        override fun netVersion(id: String) {
+            sendToJs(id, "\"$chainId\"")
+        }
+
+        override fun personalSign(id: String, params: JSONArray) {
+            showMetaPwdDialog { password ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val privKey = getEthPrivKey(password)
+                    if (privKey.isNullOrEmpty()) {
+                        withContext(Dispatchers.Main) {
+                            toast(getString(R.string.pwd_fail_str))
+                        }
+                        return@launch
+                    }
+                    // 子线程签名并回调
+                    thread {
+                        try {
+                            val message = params.getString(0)
+                            val signature = WalletSigner.signPersonalMessage(message, privKey)
+                            sendToJs(id, "\"$signature\"")
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                            sendErrorToJs(id, 4001, "User rejected or sign failed")
+                        }
+                    }
+                }
+            }
+        }
+
+        //是否无限授权
+        fun isUnlimitedAmount(amountStr: String): Boolean {
+            return try {
+                val amount = BigInteger(amountStr)
+                // 1. Permit2 标准的无限额度 (2^160 - 1)
+                val permit2Max = BigInteger("2").pow(160).subtract(BigInteger.ONE)
+                // 2. 传统的 ERC20 approve 无限额度 (2^256 - 1)
+                val uint256Max = BigInteger("2").pow(256).subtract(BigInteger.ONE)
+                // 3. 常见的"极大值"判断（超过一定阈值，例如 10^30）
+                val veryLargeThreshold = BigInteger("10").pow(30)
+                amount == permit2Max || amount == uint256Max || amount >= veryLargeThreshold
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        override fun ethSignTypedDataV4(id: String, params: JSONArray) {
+            try {
+                val view = LayoutInflater.from(this@DappActivity)
+                    .inflate(R.layout.dialog_meta_approve, null)
+                val tvAmount = view.findViewById<TextView>(R.id.tv_amount)
+                val tvVerifyingContract = view.findViewById<TextView>(R.id.tv_verifying_contract)
+                val tvChainid = view.findViewById<TextView>(R.id.tv_chainid)
+                val tvOutAddress = view.findViewById<TextView>(R.id.tv_out_address)
+                val tvCancel = view.findViewById<TextView>(R.id.tv_cancel)
+                val btnNext = view.findViewById<Button>(R.id.btn_next)
+
+                val address = params.getString(0) // 第一个参数是地址
+                val jsonData = params.getString(1) // 第二个参数是结构化数据字符串
+                // 解析顶层 JSON 对象
+                val jsonObject = JSONObject(jsonData)
+                // 提取 domain 对象，获取 chainId 和 verifyingContract
+                val domainObject = jsonObject.getJSONObject("domain")
+                val domainChainId = domainObject.optString("chainId")
+                val verifyingContract = domainObject.optString("verifyingContract")
+                // 从 message -> details 中获取 amount
+                val messageObject = jsonObject.optJSONObject("message")
+                val amount = messageObject?.optJSONObject("details")?.optString("amount")
+
+                tvVerifyingContract.text = verifyingContract
+                tvAmount.text = when {
+                    amount.isNullOrEmpty() -> "--"
+                    isUnlimitedAmount(amount) -> getString(R.string.meta_approve_unlimited)
+                    else -> amount
+                }
+                tvChainid.text = getSChainName(domainChainId)
+                tvOutAddress.text = address
+
+                tvCancel.setOnClickListener {
+                    metaApproveDialog?.dismiss()
+                    sendErrorToJs(id, 4001, "User rejected the request")
+                }
+                btnNext.setOnClickListener {
+                    metaApproveDialog?.dismiss()
+                    showMetaPwdDialog { password ->
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val privKey = getEthPrivKey(password)
+                            if (privKey.isNullOrEmpty()) {
+                                withContext(Dispatchers.Main) {
+                                    toast(getString(R.string.pwd_fail_str))
+                                }
+                                return@launch
+                            }
+                            thread {
+                                try {
+                                    // 1. 使用 Web3j 的 StructuredDataEncoder 解析并编码数据（自动处理 EIP-712 的 DomainHash 和 MessageHash）
+                                    val encoder = StructuredDataEncoder(jsonData)
+                                    // 2. 生成结构化数据的哈希值
+                                    val hash = encoder.hashStructuredData()
+                                    // 3. 使用私钥进行签名
+                                    val credentials = Credentials.create(privKey)
+                                    val signatureData =
+                                        Sign.signMessage(hash, credentials.ecKeyPair, false)
+                                    // 4. 将签名结果组合成标准的十六进制字符串 (r + s + v)
+                                    val retval = StringBuilder("0x")
+                                    retval.append(Numeric.toHexStringNoPrefix(signatureData.r))
+                                    retval.append(Numeric.toHexStringNoPrefix(signatureData.s))
+                                    // 关键：确保 v 是2位字符（如果是 "b" 则补成 "0b"）
+                                    val vNoPrefix =
+                                        Numeric.toHexString(signatureData.v).replace("0x", "")
+                                    if (vNoPrefix.length == 1) {
+                                        retval.append("0")
+                                    }
+                                    retval.append(vNoPrefix)
+                                    sendToJs(id, "\"$retval\"")
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                    sendErrorToJs(id, 4001, "User rejected or sign failed")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                metaApproveDialog =
+                    AlertDialog.Builder(this@DappActivity).setView(view).create().apply {
+                        window?.setBackgroundDrawableResource(android.R.color.transparent)
+                    }
+                metaApproveDialog?.setCancelable(false)
+                metaApproveDialog?.show()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                sendErrorToJs(id, -32603, "Failed to parse typed data")
+            }
+        }
+
+        override fun ethSendTransaction(id: String, params: JSONArray) {
+            try {
+                val view = LayoutInflater.from(this@DappActivity)
+                    .inflate(R.layout.fragment_session_request, null)
+                val ivDappIcon = view.findViewById<ImageView>(R.id.iv_dapp_icon)
+                val tvDappName = view.findViewById<TextView>(R.id.tv_dapp_name)
+                val tvDappUrl = view.findViewById<TextView>(R.id.tv_dapp_url)
+                val tvValue = view.findViewById<TextView>(R.id.tv_value)
+                val tvInValue = view.findViewById<TextView>(R.id.tv_in_value)
+                val tvOutValue = view.findViewById<TextView>(R.id.tv_out_value)
+                val tvInAddress = view.findViewById<TextView>(R.id.tv_in_address)
+                val tvOutAddress = view.findViewById<TextView>(R.id.tv_out_address)
+                val tvCancel = view.findViewById<TextView>(R.id.tv_cancel)
+                val btnNext = view.findViewById<Button>(R.id.btn_next)
+                val llSetFee = view.findViewById<LinearLayout>(R.id.ll_set_fee)
+                tvFee = view.findViewById(R.id.tv_fee)
+                tvWCFee = view.findViewById(R.id.tv_wc_fee)
+                tvLevel = view.findViewById(R.id.tv_level)
+                ivDappIcon.visibility = View.GONE
+
+                // 1. 获取交易参数对象
+                val txParams = params.getJSONObject(0)
+                val to = txParams.getString("to")
+                val data = txParams.optString("data", "0x")
+                val value = txParams.optString("value", "0x0") // 十六进制字符串
+                // 便于排查：打印原始交易参数
+                Timber.d("ethSendTransaction to=$to value=$value data=$data")
+                // 设置 100w 作为默认 gasLimit，覆盖绝大多数 DEX 换币场景，多余的 Gas 会自动退回
+                val gasLimit = txParams.optString("gas", "0xF4240")
+                val gasLimitBI = Numeric.toBigInt(gasLimit)
+
+                //授权和交易：ERC20 标准的 Method ID
+                val METHOD_APPROVE = "0x095ea7b3"    // approve(address,uint256)
+                val METHOD_TRANSFER = "0xa9059cbb"   // transfer(address,uint256)
+                val METHOD_SET_APPROVAL_FOR_ALL = "0xa22cb465" // NFT 常用授权
+
+                // 只有已知"最后一个参数是金额"的 ERC20 方法才从 data 解析金额。
+                // 注意：BTY 链质押绑定/委托等自定义调用会把整段原始交易(RawTx)放进 data，
+                // 盲目截取最后 64 位十六进制会解析出超大的错误数字
+                val isErc20AmountCall =
+                    data.startsWith(METHOD_APPROVE) || data.startsWith(METHOD_TRANSFER)
+                //data中提取amount：截取最后 64 位字符
+                val amountHex = if (isErc20AmountCall && data.length >= 138) {
+                    data.substring(data.length - 64)
+                } else {
+                    "0"
+                }
+                // 将十六进制转为大整数 (Wei 单位)
+                val rawAmount = BigInteger(amountHex, 16)
+                // 转换为人类可读金额（精度18位）
+                val divisor = BigDecimal.TEN.pow(18)
+                val readableAmount = BigDecimal(rawAmount).divide(divisor).toPlainString()
+                when {
+                    // 授权行为
+                    data.startsWith(METHOD_APPROVE) -> {
+                        tvInValue.text = getString(R.string.meta_approve_contract)
+                        tvOutValue.text = getString(R.string.meta_from_address)
+                    }
+                    // ERC20 代币转账
+                    data.startsWith(METHOD_TRANSFER) -> {
+                        tvInValue.text = getString(R.string.home_receipt_address)
+                        tvOutValue.text = getString(R.string.wc_pay_address)
+                    }
+                }
+
+                // 当前节点 gasPrice，加20%缓冲
+                val web3j = Web3j.build(HttpService(GoWallet.getWeb3UrlL(chainId)))
+                val bufferedGasPrice = try {
+                    web3j.ethGasPrice().send().gasPrice
+                        .multiply(BigInteger.valueOf(120))
+                        .divide(BigInteger.valueOf(100))
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    BigInteger.valueOf(5_000_000_000L)
+                }
+
+                chainName = GoWallet.CHAIN_ID_MAPS_L[chainId]
+                tvDappName.text = "${GoWallet.NET_MAPS[chainId]}"
+                tvDappUrl.text = url
+                tvOutAddress.text = address.toString()
+                tvInAddress.text = to
+
+                try {
+                    // 交易的原生币金额（Wei → 18 位精度）：原生转账与合约调用兜底展示都用它
+                    val valueWei = try {
+                        if (value.startsWith("0x")) Numeric.toBigInt(value) else BigInteger(value)
+                    } catch (e: Exception) {
+                        BigInteger.ZERO
+                    }
+                    val nativeAmount =
+                        BigDecimal(valueWei).divide(BigDecimal.TEN.pow(18)).toPlainString()
+
+                    if (data.isEmpty() || data == "0x") {
+                        // 原生币转账：金额必须取 value（data 为空时解析 data 恒为 0）
+                        tvValue.text = "$nativeAmount$chainName"
+                    } else if (isErc20AmountCall) {
+                        // ERC20 转账/授权：查询合约 symbol 显示代币名称与金额
+                        val contractAddress = extractTokenAddress(data) ?: to
+                        // 1. 定义 symbol() 函数 (ERC-20 标准)
+                        val function = Function(
+                            "symbol",
+                            emptyList(),
+                            listOf(object : TypeReference<Utf8String>() {})
+                        )
+                        // 2. 编码函数调用数据
+                        val encodedFunction = FunctionEncoder.encode(function)
+                        // 3. 发送 eth_call 请求
+                        val response = web3j.ethCall(
+                            Transaction.createEthCallTransaction(
+                                null,
+                                contractAddress,
+                                encodedFunction
+                            ),
+                            DefaultBlockParameterName.LATEST
+                        ).send()
+                        // 4. 解码返回结果
+                        val results = FunctionReturnDecoder.decode(
+                            response.value, function.outputParameters
+                        )
+                        val symbol = if (results.isNotEmpty()) results[0].value.toString() else ""
+                        // 无限授权（uint256 最大值等）不展示超长数字，统一显示"无限"
+                        val amountText = if (isUnlimitedAmount(rawAmount.toString())) {
+                            getString(R.string.meta_approve_unlimited)
+                        } else {
+                            readableAmount
+                        }
+                        tvValue.text = "$amountText$symbol"
+                    } else {
+                        // 其他合约调用（如 BTY 链质押的绑定/委托节点，data 是原始交易 RawTx）：
+                        // 不能把 data 当 ERC20 金额解析，展示交易原生币 value 兜底
+                        tvValue.text = "$nativeAmount$chainName"
+                    }
+
+                    // 计算总矿工费 GASLimit * GasPrice
+                    val totalWei = BigDecimal(bufferedGasPrice).multiply(BigDecimal(gasLimitBI))
+                    val totalFee = totalWei.divide(BigDecimal(1e18), 18, RoundingMode.HALF_UP)
+                        .stripTrailingZeros()
+                    val priceInGwei = BigDecimal(bufferedGasPrice)
+                        .divide(BigDecimal(1e9), 8, RoundingMode.HALF_UP).stripTrailingZeros()
+                    tvFee?.text = "${totalFee.toPlainString()} $chainName"
+                    tvWCFee?.text =
+                        "${totalFee.toPlainString()} $chainName = GasLimit($gasLimitBI) * GasPrice(${priceInGwei.toPlainString()} GWEI)"
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+
+                // 矿工费选择：设置类级变量供 gotoSetFee() 使用
+                if (customChain()) {
+                    origGasPirce = bufferedGasPrice
+                    origGas = gasLimitBI
+                    setLevel(tvLevel)
+                    llSetFee.visibility = View.VISIBLE
+                    llSetFee.setOnClickListener { gotoSetFee() }
+                    tvWCFee?.setOnClickListener { gotoSetFee() }
+                }
+
+                tvCancel.setOnClickListener {
+                    metaPayDialog?.dismiss()
+                    sendErrorToJs(id, 4001, "User rejected the request")
+                }
+                btnNext.setOnClickListener {
+                    metaPayDialog?.dismiss()
+                    showMetaPwdDialog { password ->
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val privKey = getEthPrivKey(password)
+                            if (privKey.isNullOrEmpty()) {
+                                withContext(Dispatchers.Main) {
+                                    toast(getString(R.string.pwd_fail_str))
+                                }
+                                return@launch
+                            }
+                            thread {
+                                try {
+                                    // 使用最新设置的 gasPrice 和 gasLimit（可能通过费用选择弹窗修改）
+                                    val finalGasPrice =
+                                        if (::cGasPrice.isInitialized) cGasPrice else bufferedGasPrice
+                                    val finalGasLimit =
+                                        if (::cGas.isInitialized) cGas else gasLimitBI
+                                    // 使用 Web3j 发送交易并获取 Hash
+                                    val txHash = WalletSigner.sendTransaction(
+                                        to,
+                                        data,
+                                        value,
+                                        finalGasLimit,
+                                        privKey,
+                                        web3j,
+                                        finalGasPrice,
+                                        chainId
+                                    )
+                                    // 返回交易哈希给 DApp
+                                    sendToJs(id, "\"$txHash\"")
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                    sendErrorToJs(id, 4001, "User rejected or transaction failed")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                metaPayDialog =
+                    AlertDialog.Builder(this@DappActivity).setView(view).create().apply {
+                        window?.setBackgroundDrawableResource(android.R.color.transparent)
+                    }
+                metaPayDialog?.setCancelable(false)
+                metaPayDialog?.show()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                sendErrorToJs(id, -32603, "Failed to send transaction")
+            }
+        }
+
+        private fun extractTokenAddress(data: String): String? {
+            return try {
+                if (data.length >= 74) {
+                    // 截取第一参数位置的地址 (去掉前面的 0 填充)
+                    "0x" + data.substring(34, 74)
+                } else {
+                    null
+                }
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        override fun walletSwitchEthereumChain(id: String, params: JSONArray) {
+            try {
+                val targetHex = params.getJSONObject(0).getString("chainId")
+                // 1. 将 16 进制转换为 10 进制字符串，方便匹配
+                val decimalId = try {
+                    java.lang.Long.decode(targetHex).toString()
+                } catch (e: Exception) {
+                    sendErrorToJs(id, 4200, "Invalid chain ID format")
+                    return
+                }
+
+                // 2. 严格限制只能切换到已支持的链
+                if (decimalId != "1" && decimalId != "56" && decimalId != "2999") {
+                    // 如果是其他链，告知 DApp 暂不支持（或返回 4902 让其尝试 addChain）
+                    sendErrorToJs(id, 4902, "Only ETH(1), BSC(56) and BTY(2999) are supported.")
+                    return
+                }
+
+                // 3. 如果已经是当前链，直接返回成功
+                if (decimalId == chainId.toString()) {
+                    sendToJs(id, "null")
+                    return
+                }
+
+                // 4. 弹出对话框让用户确认
+                AlertDialog.Builder(this@DappActivity)
+                    .setTitle(getString(R.string.meta_switch_chain))
+                    .setMessage(
+                        getString(
+                            R.string.meta_switch_chain_msg,
+                            getSChainName(chainId.toString()),
+                            getSChainName(decimalId)
+                        )
+                    )
+                    .setPositiveButton(getString(R.string.dialog_approve)) { _, _ ->
+                        performSwitch(id, decimalId, targetHex)
+                    }
+                    .setNegativeButton(getString(R.string.cancel)) { _, _ ->
+                        // 4001 是 EIP 定义的"用户拒绝"错误码
+                        sendErrorToJs(id, 4001, "User rejected the switch.")
+                    }
+                    .setCancelable(false)
+                    .show()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                sendErrorToJs(id, 4200, "Failed to switch chain")
+            }
+        }
+
+        override fun walletAddEthereumChain(id: String, params: JSONArray) {
+            try {
+                val chainParams = params.getJSONObject(0)
+                val targetHex = chainParams.optString("chainId", "")
+                val decimalId = try {
+                    java.lang.Long.decode(targetHex).toString()
+                } catch (e: Exception) {
+                    sendErrorToJs(id, 4200, "Invalid chain ID format")
+                    return
+                }
+
+                if (decimalId == "1" || decimalId == "56" || decimalId == "2999") {
+                    // 已支持的链，直接返回成功
+                    sendToJs(id, "null")
+                } else {
+                    sendErrorToJs(id, 4200, "Only ETH(1), BSC(56) and BTY(2999) are supported.")
+                }
+            } catch (e: Exception) {
+                sendErrorToJs(id, 4200, "Failed to add chain: ${e.message}")
+            }
+        }
+
+        override fun ethGetTransactionReceipt(id: String, params: JSONArray) {
+            val txHash = params.optString(0) // 获取 DApp 传来的交易哈希
+            if (txHash.isNullOrEmpty()) {
+                sendToJsError(id, "Invalid transaction hash")
+                return
+            }
+
+            // 开启异步线程请求 RPC 节点
+            thread {
+                try {
+                    // 1. 构造标准的 JSON-RPC 请求体
+                    val rpcRequestBody = JSONObject().apply {
+                        put("jsonrpc", "2.0")
+                        put("id", System.currentTimeMillis())
+                        put("method", "eth_getTransactionReceipt")
+                        put("params", JSONArray().put(txHash))
+                    }
+
+                    // 2. 发送请求到 RPC 节点
+                    val request = Request.Builder()
+                        .url(GoWallet.getWeb3UrlL(chainId))
+                        .post(rpcRequestBody.toString().toRequestBody(JSON_TYPE))
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        val responseBody = response.body?.string()
+                        if (response.isSuccessful && responseBody != null) {
+                            val rpcResponse = JSONObject(responseBody)
+
+                            // 3. 获取 result 部分
+                            // 如果交易没出块，result 是 null (JSONObject.NULL)
+                            val result = rpcResponse.opt("result")
+
+                            // 4. 返回给前端 JS
+                            if (result == null || result == JSONObject.NULL) {
+                                // 必须返回 null 字符串，DApp 会继续轮询
+                                sendToJs(id, "null")
+                            } else {
+                                // 返回收据对象字符串，例如 {"status":"0x1", "blockNumber":"0x..."}
+                                sendToJs(id, result.toString())
+                            }
+                        } else {
+                            sendToJsError(id, "RPC Node Error")
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    sendToJsError(id, e.message ?: "Unknown Error")
+                }
+            }
+        }
+
+        private val client = OkHttpClient()
+        private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /**
+         * 转发只读请求到 RPC 节点
+         * @param id JS 传过来的随机字符串 ID
+         * @param method RPC 方法名 (eth_call, eth_getBalance 等)
+         * @param paramsString JS 传过来的 params 数组字符串 (例如 "[{...}, \"latest\"]")
+         */
+        override fun handleReadRpcCall(id: String, method: String, paramsString: String) {
+            // 1. 构造符合 JSON-RPC 2.0 规范的请求体
+            val jsonRequestBody = """
+                {
+                    "jsonrpc": "2.0",
+                    "id": "$id",
+                    "method": "$method",
+                    "params": $paramsString
+                }
+            """.trimIndent()
+
+            val request = Request.Builder()
+                .url(GoWallet.getWeb3UrlL(chainId))
+                .post(jsonRequestBody.toRequestBody(JSON_TYPE))
+                .build()
+
+            // 2. 发送异步请求
+            client.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    // 网络错误回调给 JS
+                    sendErrorToJs(id, -32000, "Network error: ${e.message}")
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use {
+                        if (!response.isSuccessful) {
+                            sendErrorToJs(id, response.code, "RPC Node error: ${response.message}")
+                            return
+                        }
+
+                        val responseBody = response.body?.string()
+                        if (responseBody != null) {
+                            try {
+                                val jsonResponse = JSONObject(responseBody)
+
+                                // 从 RPC 响应中提取 result 或 error
+                                if (jsonResponse.has("result")) {
+                                    val result = jsonResponse.get("result")
+                                    // 将结果传回 JS。如果是字符串要加引号，如果是对象/数组直接传
+                                    val resultString =
+                                        if (result is String) "\"$result\"" else result.toString()
+                                    sendToJs(id, resultString)
+                                } else if (jsonResponse.has("error")) {
+                                    val error = jsonResponse.getJSONObject("error")
+                                    //记录是哪个只读方法出错，便于排查DApp兼容问题
+                                    Timber.d("read rpc error: $method -> ${error.getString("message")}")
+                                    sendErrorToJs(
+                                        id,
+                                        error.getInt("code"),
+                                        error.getString("message")
+                                    )
+                                }
+                            } catch (e: Exception) {
+                                sendErrorToJs(id, -32603, "Internal JSON parse error")
+                            }
+                        }
+                    }
+                }
+            })
+        }
+
+        //链名称（domain中可能是10进制或16进制）
+        private fun getSChainName(id: String): String {
+            return when (id) {
+                "1", "0x1" -> "Ethereum"
+                "56", "0x38" -> "BNB Smart Chain"
+                "2999", "0xbb7" -> "BTY Chain"
+                else -> id
+            }
+        }
+    }
+
+    private fun performSwitch(id: String, newDecimalId: String, newHexId: String) {
+        // 1. 更新Android本地链状态，确保后续逻辑读取到新链
+        chainId = newDecimalId.toLong()
+        nodeUrl = GoWallet.getWeb3UrlL(chainId)
+        chainName = GoWallet.CHAIN_ID_MAPS_L[chainId]
+        val addrChain = GoWallet.CHAIN_ID_MAPS_ADDR[chainId]
+        val addr = addrChain?.let { GoWallet.getChain(it)?.address }
+        addr?.let {
+            currentAddress = it
+            address = Address(it)
+        }
+        web3ViewClient.jsInjectorClient.chainId = chainId
+        web3ViewClient.jsInjectorClient.rpcUrl = nodeUrl
+        web3ViewClient.jsInjectorClient.walletAddress = address
+
+        binding.webDapp.post {
+            // 2. 先更新 Provider 内部属性（同步操作），防止 DApp 在收到回调后立刻读取到旧属性
+            binding.webDapp.evaluateJavascript(
+                """
+                if (window.ethereum) {
+                    window.ethereum.chainId = '$newHexId';
+                    window.ethereum.networkVersion = '$newDecimalId';
+                    console.log('[Provider] Internal state updated to: $newHexId');
+                }
+                """.trimIndent(), null
+            )
+
+            // 3. 【核心】回复 DApp 发起的 switch 请求 (Resolve Promise)
+            // 注意：这里的 null 不要加引号，确保 JS 接收到的是 null 对象
+            binding.webDapp.evaluateJavascript(
+                "window.ethereum._onResponse('$id', null, null);", null
+            )
+
+            // 4. 【广播】触发标准事件通知 DApp（异步通知）
+            binding.webDapp.evaluateJavascript(
+                "window.ethereum.emit('chainChanged', '$newHexId');", null
+            )
+            binding.webDapp.evaluateJavascript(
+                "window.ethereum.emit('networkChanged', '$newDecimalId');", null
+            )
+        }
     }
 
 

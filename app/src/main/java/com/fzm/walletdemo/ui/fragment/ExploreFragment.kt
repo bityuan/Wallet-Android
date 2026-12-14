@@ -23,15 +23,11 @@ import com.fzm.wallet.sdk.db.entity.Coin
 import com.fzm.wallet.sdk.db.entity.Node
 import com.fzm.wallet.sdk.net.walletQualifier
 import com.fzm.wallet.sdk.utils.GoWallet
-import com.fzm.wallet.sdk.utils.MMkvUtil
 import com.fzm.walletdemo.R
 import com.fzm.walletdemo.databinding.FragmentExploreNewBinding
 import com.fzm.walletdemo.databinding.ViewExploreBinding
 import com.fzm.walletmodule.vm.WalletViewModel
 import com.kongzue.dialogx.dialogs.BottomMenu
-import com.kongzue.dialogx.dialogs.PopMenu
-import com.kongzue.dialogx.interfaces.OnIconChangeCallBack
-import com.kongzue.dialogx.interfaces.OnMenuItemClickListener
 import com.zhy.adapter.recyclerview.CommonAdapter
 import com.zhy.adapter.recyclerview.base.ViewHolder
 import kotlinx.coroutines.Dispatchers
@@ -62,26 +58,6 @@ class ExploreFragment : Fragment() {
         getExploreAll()
         binding.llSearch.setOnClickListener {
             ARouter.getInstance().build(RouterPath.APP_SEARCH_DAPP).navigation()
-        }
-        val netIndex = MMkvUtil.decodeInt(GoWallet.CHAIN_NET)
-        binding.incExTitle.tvChainNet.text = GoWallet.getChainNet(netIndex)
-        binding.incExTitle.llChooseNet.setOnClickListener {
-            val menu = PopMenu.show(listOf(GoWallet.NET_BTY, GoWallet.NET_ETH, GoWallet.NET_BNB))
-            menu.onMenuItemClickListener = OnMenuItemClickListener { dialog, text, index ->
-                MMkvUtil.encode(GoWallet.CHAIN_NET, index)
-                binding.incExTitle.tvChainNet.text = GoWallet.getChainNet(index)
-                false
-            }
-            menu.onIconChangeCallBack = object : OnIconChangeCallBack<PopMenu>() {
-                override fun getIcon(dialog: PopMenu?, index: Int, menuText: String?): Int {
-                    return when (index) {
-                        0 -> R.mipmap.my_wallet_bty
-                        1 -> R.mipmap.my_wallet_eth
-                        2 -> R.mipmap.my_wallet_bnb
-                        else -> R.mipmap.my_wallet_eth
-                    }
-                }
-            }
         }
     }
 

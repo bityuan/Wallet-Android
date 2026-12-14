@@ -4,7 +4,6 @@ import com.fzm.wallet.sdk.BWalletImpl
 import com.fzm.wallet.sdk.api.Apis
 import com.fzm.wallet.sdk.base.FZM_PLATFORM_ID
 import com.fzm.wallet.sdk.base.Q_BWallet
-import com.fzm.wallet.sdk.net.security.SSLSocketClient
 import com.fzm.wallet.sdk.repo.OutRepository
 import com.fzm.wallet.sdk.repo.WalletRepository
 import com.fzm.wallet.sdk.utils.LocalManageUtil
@@ -66,12 +65,10 @@ fun Module.walletNetModule() {
                     }*/
                     MyHttpLoggingInterceptor()
                 )
-                .sslSocketFactory(
-                    SSLSocketClient.getSSLSocketFactory(),
-                    SSLSocketClient.getTrustManager()
-                )
-                .hostnameVerifier(SSLSocketClient.getHostnameVerifier())
         )
+        // [SECURITY] 已移除自定义 sslSocketFactory / hostnameVerifier：
+        // 原实现（SSLSocketClient）会接受任意证书且主机名校验恒通过，导致 HTTPS 形同明文。
+        // 现在回归 OkHttp / 系统默认的证书链与主机名校验，勿再自行覆盖。
 
 
             .build()

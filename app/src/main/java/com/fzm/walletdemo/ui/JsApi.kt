@@ -227,19 +227,6 @@ class JsApi(private val webView: WebView, private val activity: FragmentActivity
 
 
     @JavascriptInterface
-    fun importSeed(msg: Any?, handler: CompletionHandler<String?>?) {
-        try {
-            activity.lifecycleScope.launch(Dispatchers.Main) {
-                showPwdDialog(3, handler)
-            }
-        }catch (e:Exception){
-            e.printStackTrace()
-        }
-
-
-    }
-
-    @JavascriptInterface
     fun scanQRCode(msg: Any?, handler: CompletionHandler<String?>?) {
         LiveEventBus.get<String>(LIVE_KEY_SCAN).observe(activity, Observer { scan ->
             handler?.complete(scan)
@@ -343,17 +330,18 @@ class JsApi(private val webView: WebView, private val activity: FragmentActivity
                                 loading.dismiss()
 
                             }
-                            3 -> {
-                                val bPassword = GoWallet.encPasswd(password)!!
-                                val mnem: String = GoWallet.decMenm(bPassword, it.mnem)
-                                handler?.complete(
-                                    toJSONStr(
-                                        "passwd" to password,
-                                        "seed" to mnem
-                                    )
-                                )
-                                loading.dismiss()
-                            }
+                            // [SECURITY] 已停用：原 from == 3 分支会把助记词明文与密码回传给 H5
+                            //3 -> {
+                            //    val bPassword = GoWallet.encPasswd(password)!!
+                            //    val mnem: String = GoWallet.decMenm(bPassword, it.mnem)
+                            //    handler?.complete(
+                            //        toJSONStr(
+                            //            "passwd" to password,
+                            //            "seed" to mnem
+                            //        )
+                            //    )
+                            //    loading.dismiss()
+                            //}
                             else -> {}
                         }
 

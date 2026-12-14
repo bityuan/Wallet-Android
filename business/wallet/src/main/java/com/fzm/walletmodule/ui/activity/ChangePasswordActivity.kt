@@ -31,7 +31,9 @@ import com.fzm.walletmodule.utils.isFastClick
 import kotlinx.android.synthetic.main.activity_change_password.*
 import org.greenrobot.eventbus.EventBus
 import org.jetbrains.anko.doAsync
+import org.litepal.LitePal
 import org.litepal.LitePal.find
+import walletapi.Walletapi
 
 /**
  * 修改密码页面
@@ -100,18 +102,83 @@ class ChangePasswordActivity : BaseActivity() {
                     }
                 }
                 val pWallet = PWallet()
-                val encPasswd = GoWallet.encPasswd(newPassword)
-                val passwdHash = GoWallet.passwdHash(encPasswd!!)
-                pWallet.password = passwdHash
+                val encPasswd = GoWallet.encPasswd(newPassword)!!
+                val passwdHash = GoWallet.passwdHash(encPasswd)
                 //同时更改助记词的加密
-                val bOldPassword = GoWallet.encPasswd(oldPassword)
-                val mnem = GoWallet.decMenm(bOldPassword!!, mPWallet!!.mnem)
+                val bOldPassword = GoWallet.encPasswd(oldPassword)!!
+                val mnem = GoWallet.decMenm(bOldPassword, mPWallet!!.mnem)
                 val encMenm = GoWallet.encMenm(encPasswd, mnem)
+
+                // [SECURITY] 私钥钱包(TYPE_PRI_KEY)/找回钱包(TYPE_RECOVER)的 Coin.privkey 也是用旧密码加密的，
+                // 必须一起重加密：否则改密后新密码解不开私钥（资金锁死），而旧密码反而永久有效（改密不吊销旧凭据）。
+                // 助记词钱包的 Coin.privkey 为空，会自动跳过。
+                val coins = LitePal.where("pwallet_id = ?", walletid.toString())
+                    .find(Coin::class.java, true)
+                val reEncrypted = arrayListOf<Coin>()
+                for (coin in coins) {
+                    if (TextUtils.isEmpty(coin.encPrivkey)) {
+                        continue
+                    }
+                    val plainKey = coin.getPrivkey(oldPassword)
+                    if (TextUtils.isEmpty(plainKey)) {
+                        runOnUiThread {
+                            dismiss()
+                            ToastUtils.show(
+                                this@ChangePasswordActivity,
+                                getString(R.string.my_change_password_wrong),
+                                Gravity.CENTER
+                            )
+                        }
+                        return@doAsync
+                    }
+                    coin.setPrivkey(
+                        Walletapi.byteTohex(
+                            Walletapi.encKey(encPasswd, Walletapi.hexTobyte(plainKey))
+                        )
+                    )
+                    reEncrypted.add(coin)
+                }
+
+                // 指纹支付的缓存值是"旧密码"密文，改密后不可用，必须作废并要求重新开启
+                val fingerWasOpen = mPWallet!!.fingerState == PWallet.OPEN
+                if (fingerWasOpen) {
+                    pWallet.fingerPassword = ""
+                    pWallet.fingerState = PWallet.CLOSE
+                }
+
+                pWallet.password = passwdHash
                 pWallet.mnem = encMenm
-                pWallet.update(walletid)
+
+                // 一次性提交：密码校验值 + 助记词密文 + 全部私钥密文
+                try {
+                    val db = LitePal.getDatabase()
+                    db.beginTransaction()
+                    try {
+                        pWallet.update(walletid)
+                        reEncrypted.forEach { it.save() }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    runOnUiThread {
+                        dismiss()
+                        ToastUtils.show(
+                            this@ChangePasswordActivity,
+                            getString(R.string.change_password_failed),
+                            Gravity.CENTER
+                        )
+                    }
+                    return@doAsync
+                }
+
                 runOnUiThread {
                     dismiss()
                     ToastUtils.show(this@ChangePasswordActivity, getString(R.string.my_change_password_success), Gravity.CENTER)
+                    if (fingerWasOpen) {
+                        ToastUtils.show(this@ChangePasswordActivity, getString(R.string.finger_pay_invalid_after_pwd_change), Gravity.CENTER)
+                    }
                     Coin.mPriv = ""
                     EventBus.getDefault().post(UpdatePasswordEvent())
                     finish()

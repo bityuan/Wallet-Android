@@ -35,6 +35,7 @@ import com.fzm.walletmodule.base.Constants
 import com.fzm.walletmodule.databinding.ActivityNewRecoverAddressBinding
 import com.fzm.walletmodule.ui.base.BaseActivity
 import com.fzm.walletmodule.ui.widget.InQrCodeDialogView
+import com.fzm.walletmodule.utils.AppUtils
 import com.fzm.walletmodule.utils.ClickUtils
 import com.fzm.walletmodule.utils.ClipboardUtils
 import com.fzm.walletmodule.utils.HtmlUtils
@@ -100,6 +101,8 @@ class NewRecoverAddressActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        // [SECURITY] 助记词/找回地址页面禁止截屏/录屏
+        AppUtils.forbidScreenShot(window)
         ARouter.getInstance().inject(this)
         title = getString(R.string.new_recover_str)
         initView()

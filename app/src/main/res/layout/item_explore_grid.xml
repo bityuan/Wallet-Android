@@ -5,24 +5,26 @@
     android:foreground="?android:attr/selectableItemBackground"
     android:gravity="center_horizontal"
     android:orientation="vertical"
-    android:paddingTop="6dp"
-    android:paddingBottom="6dp">
+    android:paddingStart="4dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="4dp"
+    android:paddingBottom="8dp">
 
     <ImageView
         android:id="@+id/iv_explore"
-        android:src="@mipmap/ic_collect_default"
-        android:background="@drawable/shape_cir"
-        android:layout_width="50dp"
-        android:layout_height="50dp" />
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:background="@drawable/shape_explore_icon_bg"
+        android:src="@mipmap/ic_collect_default" />
 
     <TextView
         android:id="@+id/tv_explore_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="7dp"
         android:ellipsize="end"
         android:singleLine="true"
-        android:textColor="#333333"
-        android:textSize="13sp" />
+        android:textColor="@color/color_333649"
+        android:textSize="12sp" />
 
 </LinearLayout>

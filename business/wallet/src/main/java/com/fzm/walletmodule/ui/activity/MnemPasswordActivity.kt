@@ -30,6 +30,8 @@ class MnemPasswordActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_set_password)
+        // [SECURITY] 助记词页面禁止截屏/录屏
+        AppUtils.forbidScreenShot(window)
         mnem = intent.getStringExtra(PWallet.PWALLET_MNEM)
         walletId = intent.getLongExtra(PWallet.PWALLET_ID, -1)
         btn_sure.setOnClickListener {

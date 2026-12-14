@@ -26,6 +26,4 @@ interface BWallet {
 
     suspend fun importWallet(configuration: WalletConfiguration): Long
 
-    fun getBtyPrikey(): String?
-
 }

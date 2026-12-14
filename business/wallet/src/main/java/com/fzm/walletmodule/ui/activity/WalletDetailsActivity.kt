@@ -33,6 +33,7 @@ import com.fzm.walletmodule.event.CheckMnemEvent
 import com.fzm.walletmodule.event.UpdatePasswordEvent
 import com.fzm.walletmodule.manager.WalletManager
 import com.fzm.walletmodule.ui.base.BaseActivity
+import com.fzm.walletmodule.utils.AppUtils
 import com.fzm.walletmodule.utils.FingerManager
 import com.fzm.walletmodule.utils.ListUtils
 import com.fzm.walletmodule.utils.isFastClick
@@ -80,6 +81,8 @@ class WalletDetailsActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        // [SECURITY] 钱包详情页可导出私钥/助记词，禁止截屏/录屏
+        AppUtils.forbidScreenShot(window)
         ARouter.getInstance().inject(this)
         title = getString(R.string.title_wallet_details)
         initView()

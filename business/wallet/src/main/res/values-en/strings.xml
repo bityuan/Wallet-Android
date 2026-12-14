@@ -230,6 +230,9 @@
     <string name="my_scan">Scan</string>
     <string name="my_scan_image">Album</string>
     <string name="my_scan_toast">Please aim the lens at the QR code for scanning.</string>
+    <string name="scan_camera_permission_tip">Camera permission is required for scanning</string>
+    <string name="scan_camera_permission_denied">Camera permission denied, unable to use scan</string>
+    <string name="scan_camera_permission_forward">Camera permission has been denied. Please enable it in Settings to use scan</string>
     <string name="my_delete_success">Delete Success</string>
     <!--账户部分-->
     <string name="my_wallet">manage</string>
@@ -819,6 +822,8 @@
     <string name="finger_pay_close_warn">Really disable Touch pay?</string>
     <string name="finger_pay_system_no_finger">Go settings to enable touch pay</string>
     <string name="finger_pay_re_open">The password has been changed.Touch ID pay will be enabled once password validated</string>
+    <string name="finger_pay_invalid_after_pwd_change">Password changed. Touch pay has been disabled, please enable it again.</string>
+    <string name="change_password_failed">Failed to change password, please try again.</string>
     <string name="finger_pay_which_finger">Please use the finger verified</string>
     <string name="my_cold_wallet">Cold Wallet</string>
     <string name="trans_all">total</string>

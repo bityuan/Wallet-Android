@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="com.fzm.walletdemo">
 
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT"/>
-
-    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-
-
 
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -17,13 +12,15 @@
 
     <application
         android:name=".IApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_app"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false"
+        tools:replace="android:fullBackupContent,android:allowBackup,android:usesCleartextTraffic">
         <service
             android:name=".wcv2.WCService"
             android:exported="false" />
@@ -85,36 +82,6 @@
             android:name=".ui.activity.AboutActivity"
             android:exported="false"
             android:label="@string/my_about"
-            android:launchMode="singleTask"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".ui.activity.Brc20TransActivity"
-            android:exported="false"
-            android:label=""
-            android:launchMode="singleTask"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".ui.activity.Brc20InActivity"
-            android:exported="false"
-            android:label=""
-            android:launchMode="singleTask"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".ui.activity.Brc20OutActivity"
-            android:exported="false"
-            android:label=""
-            android:launchMode="singleTask"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".ui.activity.Brc20OutMinkeActivity"
-            android:exported="false"
-            android:label="铭刻"
-            android:launchMode="singleTask"
-            android:screenOrientation="portrait" />
-        <activity
-            android:name=".ui.activity.Brc20OutPreActivity"
-            android:exported="false"
-            android:label="步骤一"
             android:launchMode="singleTask"
             android:screenOrientation="portrait" />
         <activity

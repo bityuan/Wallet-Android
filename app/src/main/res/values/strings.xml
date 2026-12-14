@@ -51,6 +51,14 @@
     <string name="wc_pay_address">付款地址</string>
     <string name="wc_fee">矿工费</string>
     <string name="wc_next">下一步</string>
+    <string name="meta_approve">授权确认</string>
+    <string name="meta_approve_contract">授权合约</string>
+    <string name="meta_approve_chain">网络</string>
+    <string name="meta_approve_unlimited">无限</string>
+    <string name="meta_approve_account">当前账户</string>
+    <string name="meta_from_address">发起地址</string>
+    <string name="meta_switch_chain">切换网络</string>
+    <string name="meta_switch_chain_msg">网站请求将网络从 %1$s 切换至 %2$s</string>
     <string name="wc_con">WalletConnect正在连接你的钱包</string>
     <string name="wc_coned">已经与下列钱包建立连接</string>
     <string name="del_str">删除</string>

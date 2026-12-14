@@ -29,6 +29,7 @@ import com.fzm.walletmodule.ui.base.BaseActivity
 import com.fzm.walletmodule.ui.widget.AutoLineFeedLayoutManager
 import com.fzm.walletmodule.ui.widget.FlowTagLayout
 import com.fzm.walletmodule.ui.widget.TestDividerItemDecoration
+import com.fzm.walletmodule.utils.AppUtils
 import com.fzm.walletmodule.utils.ListUtils
 import com.fzm.walletmodule.utils.ScreenUtils
 import com.fzm.walletmodule.utils.ToastUtils
@@ -67,6 +68,8 @@ class BackUpWalletActivity : BaseActivity() {
         mStatusColor = Color.TRANSPARENT
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        // [SECURITY] 助记词备份页禁止截屏/录屏
+        AppUtils.forbidScreenShot(window)
         configWallets()
         ARouter.getInstance().inject(this)
         setToolBar(R.id.toolbar, R.id.tv_title)

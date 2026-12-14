@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!--Android 7 以上谷歌更严格的安全机制-->
-    <!--禁止掉明文流量请求的检查-->
-    <base-config cleartextTrafficPermitted="true">
+    <!-- [SECURITY] 仅信任系统 CA，禁止明文流量。
+         原配置允许明文且信任用户安装的 CA，等于给抓包/中间人开箱即用的能力。 -->
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
-            <certificates src="system" overridePins="true" />
-            <certificates src="user" overridePins="true" />
+            <certificates src="system" />
         </trust-anchors>
     </base-config>
-  <!--  <debug-overrides>
-        <certificates src="system" overridePins="true" />
-    </debug-overrides>-->
+
+    <!-- 调试包保留用户 CA，便于本地抓包；release 包不生效。 -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
 </network-security-config>

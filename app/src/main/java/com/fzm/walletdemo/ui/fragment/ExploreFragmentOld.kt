@@ -35,9 +35,6 @@ import com.fzm.walletmodule.vm.WalletViewModel
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.jeremyliao.liveeventbus.LiveEventBus
-import com.kongzue.dialogx.dialogs.PopMenu
-import com.kongzue.dialogx.interfaces.OnIconChangeCallBack
-import com.kongzue.dialogx.interfaces.OnMenuItemClickListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,30 +81,6 @@ class ExploreFragmentOld : Fragment() {
                 ).navigation()
             }
 
-            val netIndex = MMkvUtil.decodeInt(GoWallet.CHAIN_NET)
-            binding.incExTitle.tvChainNet.text = GoWallet.getChainNet(netIndex)
-            binding.incExTitle.llChooseNet.setOnClickListener {
-                val menu =
-                    PopMenu.show(listOf(GoWallet.NET_BTY, GoWallet.NET_ETH, GoWallet.NET_BNB))
-                menu.onMenuItemClickListener = OnMenuItemClickListener { dialog, text, index ->
-                    MMkvUtil.encode(GoWallet.CHAIN_NET, index)
-                    binding.incExTitle.tvChainNet.text = GoWallet.getChainNet(index)
-                    false
-                }
-                menu.onIconChangeCallBack = object : OnIconChangeCallBack<PopMenu>() {
-                    override fun getIcon(dialog: PopMenu?, index: Int, menuText: String?): Int {
-                        return when (index) {
-                            0 -> R.mipmap.my_wallet_bty
-                            1 -> R.mipmap.my_wallet_eth
-                            2 -> R.mipmap.my_wallet_bnb
-                            else -> R.mipmap.my_wallet_eth
-                        }
-                    }
-                }
-            }
-
-
-
             oldList = mutableListOf()
             val gridLayoutManager = GridLayoutManager(context, 4, GridLayoutManager.VERTICAL, false)
             gridLayoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -151,44 +124,65 @@ class ExploreFragmentOld : Fragment() {
 
     private fun getCollect() {
         val testurl = PreferencesUtils.getString(context, COLLECT_URL_KEY)
-        if (!TextUtils.isEmpty(testurl)) {
-            val appList =
+        val appList = try {
+            if (!TextUtils.isEmpty(testurl)) {
                 Gson().fromJson<List<ExploreBean.AppsBean>>(
                     testurl,
                     object : TypeToken<List<ExploreBean.AppsBean?>?>() {}.type
                 )
-            collectList.clear()
-            collectList.addAll(appList)
-
-            binding.rvCollect.layoutManager = GridLayoutManager(context, 4)
-            val coAdapter = context?.let { ExploreAdapter(it) }
-            coAdapter?.setData(collectList)
-            binding.rvCollect.adapter = coAdapter
-
-
-            coAdapter?.setOnItemClickListener { position ->
-                val collect = collectList[position]
-                gotoDapp(collect.name,collect.app_url)
+            } else {
+                null
             }
-            coAdapter?.setOnItemLongClickListener { position ->
-                MaterialDialog.Builder(requireContext())
-                    .onPositive { dialog, which ->
-                        collectList.removeAt(position)
-                        coAdapter.notifyItemRemoved(position)
-                        if (position != collectList.size) {
-                            coAdapter.notifyItemRangeChanged(position, collectList.size - position);
-                        }
-                        val urls = Gson().toJson(collectList)
-                        PreferencesUtils.putString(requireContext(), COLLECT_URL_KEY, urls)
-                    }
-                    .title(getString(R.string.del_str))
-                    .content(getString(R.string.del_tip_str))
-                    .positiveText(getString(R.string.ok))
-                    .negativeText(getString(R.string.cancel))
-                    .show();
-            }
-            coAdapter?.notifyDataSetChanged()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
         }
+        collectList.clear()
+        if (appList != null) {
+            collectList.addAll(appList)
+        }
+
+        //没有收藏时，隐藏"我的收藏"分组
+        val hasCollect = collectList.isNotEmpty()
+        binding.tvTitle.visibility = if (hasCollect) View.VISIBLE else View.GONE
+        binding.rvCollect.visibility = if (hasCollect) View.VISIBLE else View.GONE
+        if (!hasCollect) {
+            return
+        }
+
+        binding.rvCollect.layoutManager = GridLayoutManager(context, 4)
+        val coAdapter = context?.let { ExploreAdapter(it) }
+        coAdapter?.setData(collectList)
+        binding.rvCollect.adapter = coAdapter
+
+
+        coAdapter?.setOnItemClickListener { position ->
+            val collect = collectList[position]
+            gotoDapp(collect.name,collect.app_url)
+        }
+        coAdapter?.setOnItemLongClickListener { position ->
+            MaterialDialog.Builder(requireContext())
+                .onPositive { dialog, which ->
+                    collectList.removeAt(position)
+                    coAdapter.notifyItemRemoved(position)
+                    if (position != collectList.size) {
+                        coAdapter.notifyItemRangeChanged(position, collectList.size - position);
+                    }
+                    val urls = Gson().toJson(collectList)
+                    PreferencesUtils.putString(requireContext(), COLLECT_URL_KEY, urls)
+                    //删到没有收藏时，同步隐藏分组
+                    if (collectList.isEmpty()) {
+                        binding.tvTitle.visibility = View.GONE
+                        binding.rvCollect.visibility = View.GONE
+                    }
+                }
+                .title(getString(R.string.del_str))
+                .content(getString(R.string.del_tip_str))
+                .positiveText(getString(R.string.ok))
+                .negativeText(getString(R.string.cancel))
+                .show();
+        }
+        coAdapter?.notifyDataSetChanged()
     }
 
 

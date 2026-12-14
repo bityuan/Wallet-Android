@@ -70,6 +70,8 @@ class ImportWalletActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        // [SECURITY] 助记词导入页禁止截屏/录屏
+        AppUtils.forbidScreenShot(window)
         ARouter.getInstance().inject(this)
         configWallets()
         initView()

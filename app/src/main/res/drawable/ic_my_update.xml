@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 检测更新：下载（灰色托盘 + 蓝色箭头） -->
+    <path
+        android:pathData="M5.2,16.4 L5.2,19.4 L18.8,19.4 L18.8,16.4"
+        android:strokeColor="#8E92A3"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12,4.6 L12,14.6"
+        android:strokeColor="#7190FF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M8,10.6 L12,14.7 L16,10.6"
+        android:strokeColor="#7190FF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

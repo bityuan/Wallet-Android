@@ -51,6 +51,14 @@
     <string name="wc_pay_address">payment address</string>
     <string name="wc_fee">miner fee</string>
     <string name="wc_next">Next</string>
+    <string name="meta_approve">Approve Confirmation</string>
+    <string name="meta_approve_contract">Contract</string>
+    <string name="meta_approve_chain">Network</string>
+    <string name="meta_approve_unlimited">Unlimited</string>
+    <string name="meta_approve_account">Current Account</string>
+    <string name="meta_from_address">From</string>
+    <string name="meta_switch_chain">Switch Network</string>
+    <string name="meta_switch_chain_msg">This site requests to switch network from %1$s to %2$s</string>
     <string name="wc_con">WalletConnect is connecting your wallet</string>
     <string name="wc_coned">Already connected to the following wallets</string>
     <string name="del_str">Delete</string>

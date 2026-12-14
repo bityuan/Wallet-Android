@@ -1,11 +1,15 @@
 package com.fzm.walletmodule.ui.activity
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.text.TextUtils
 import android.view.View
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.alibaba.android.arouter.facade.annotation.Autowired
 import com.alibaba.android.arouter.facade.annotation.Route
@@ -26,6 +30,7 @@ import com.king.zxing.DefaultCameraScan
 import com.king.zxing.analyze.MultiFormatAnalyzer
 import com.king.zxing.config.ResolutionCameraConfig
 import com.king.zxing.util.CodeUtils
+import com.permissionx.guolindev.PermissionX
 import kotlinx.android.synthetic.main.activity_capture_custom.my_toolbar
 import kotlinx.android.synthetic.main.activity_capture_custom.tv_picture
 import kotlinx.android.synthetic.main.include_scan.previewView
@@ -50,8 +55,50 @@ class CaptureCustomActivity : BaseActivity(),
         setContentView(R.layout.activity_capture_custom)
         ARouter.getInstance().inject(this)
         initMyToolbar()
-        initScanUI()
+        //扫码需要相机权限，进入扫码页时按需申请
+        initCameraPermission()
         initListener()
+    }
+
+    //相机权限未授予时现场申请，授予后再初始化扫码
+    private fun initCameraPermission() {
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            initScanUI()
+        } else {
+            PermissionX.init(this)
+                .permissions(Manifest.permission.CAMERA)
+                .onExplainRequestReason { scope, deniedList ->
+                    scope.showRequestReasonDialog(
+                        deniedList,
+                        getString(R.string.scan_camera_permission_tip),
+                        getString(R.string.ok),
+                        getString(R.string.cancel)
+                    )
+                }
+                .onForwardToSettings { scope, deniedList ->
+                    scope.showForwardToSettingsDialog(
+                        deniedList,
+                        getString(R.string.scan_camera_permission_forward),
+                        getString(R.string.ok),
+                        getString(R.string.cancel)
+                    )
+                }
+                .request { allGranted, _, _ ->
+                    if (allGranted) {
+                        initScanUI()
+                    } else {
+                        ToastUtils.show(
+                            this,
+                            getString(R.string.scan_camera_permission_denied)
+                        )
+                        finish()
+                    }
+                }
+        }
     }
 
     override fun initListener() {
@@ -98,6 +145,28 @@ class CaptureCustomActivity : BaseActivity(),
     }
 
     private fun startPhotoCode() {
+        //相册选图按需申请媒体读取权限，Android13及以上为READ_MEDIA_IMAGES
+        val imagePermission =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+        if (ContextCompat.checkSelfPermission(this, imagePermission)
+            == PackageManager.PERMISSION_GRANTED
+        ) {
+            openPhotoPicker()
+        } else {
+            PermissionX.init(this)
+                .permissions(imagePermission)
+                .request { _, _, _ ->
+                    //选中的图片系统也会单独授权，未授予媒体权限时仍可尝试打开相册
+                    openPhotoPicker()
+                }
+        }
+    }
+
+    private fun openPhotoPicker() {
         val pickIntent = Intent(
             Intent.ACTION_PICK,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI

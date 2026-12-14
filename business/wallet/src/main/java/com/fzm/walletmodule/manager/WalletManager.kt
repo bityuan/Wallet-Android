@@ -87,6 +87,8 @@ class WalletManager {
         val alertDialog = builder.create()
         alertDialog.window!!.setBackgroundDrawableResource(R.color.transparent)
         alertDialog.show()
+        // [SECURITY] 私钥导出弹窗禁止截屏/录屏
+        alertDialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val tvWif = view.findViewById<TextView>(R.id.tv_wif)
         tvWif.text = "查看wif 压缩$name"
         tvWif.visibility = if (name == "BTC公钥" || name == "BTC私钥") View.VISIBLE else View.GONE
@@ -122,6 +124,8 @@ class WalletManager {
         val alertDialog = builder.create()
         alertDialog.window!!.setBackgroundDrawableResource(R.color.transparent)
         alertDialog.show()
+        // [SECURITY] 助记词导出弹窗禁止截屏/录屏
+        alertDialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val ivClose = view.findViewById<ImageView>(R.id.iv_close)
         val ivQRcode = view.findViewById<ImageView>(R.id.iv_mnem_qrcode)
         GlideUtils.intoQRBitmap(ivQRcode, mnem)

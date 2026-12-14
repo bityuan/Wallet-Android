@@ -25,18 +25,13 @@ import com.alibaba.android.arouter.launcher.ARouter
 import com.alibaba.fastjson.JSON
 import com.fzm.wallet.sdk.IPConfig
 import com.fzm.wallet.sdk.IPConfig.Companion.BTY_FEE
-import com.fzm.wallet.sdk.IPConfig.Companion.BTY_PR
 import com.fzm.wallet.sdk.IPConfig.Companion.PARA
 import com.fzm.wallet.sdk.IPConfig.Companion.RWA
-import com.fzm.wallet.sdk.IPConfig.Companion.TOKEN_FEE
-import com.fzm.wallet.sdk.IPConfig.Companion.YBF_BTY_PR
-import com.fzm.wallet.sdk.IPConfig.Companion.YBF_FEE_ADDR
 import com.fzm.wallet.sdk.IPConfig.Companion.YBF_TOKEN_FEE
 import com.fzm.wallet.sdk.RouterPath
 import com.fzm.wallet.sdk.base.FEE_CUSTOM_POSITION
 import com.fzm.wallet.sdk.base.LIVE_KEY_FEE
 import com.fzm.wallet.sdk.base.LIVE_KEY_SCAN
-import com.fzm.wallet.sdk.base.logDebug
 import com.fzm.wallet.sdk.bean.Miner
 import com.fzm.wallet.sdk.bean.StringResult
 import com.fzm.wallet.sdk.databinding.DialogPwdBinding
@@ -70,12 +65,8 @@ import com.fzm.walletmodule.vm.OutViewModel
 import com.fzm.walletmodule.vm.WalletViewModel
 import com.google.gson.Gson
 import com.jeremyliao.liveeventbus.LiveEventBus
-import com.tencent.soter.core.model.ConstantsSoter
 import com.tencent.soter.wrapper.SoterWrapperApi
-import com.tencent.soter.wrapper.wrap_biometric.SoterBiometricCanceller
-import com.tencent.soter.wrapper.wrap_biometric.SoterBiometricStateCallback
 import com.tencent.soter.wrapper.wrap_callback.SoterProcessAuthenticationResult
-import com.tencent.soter.wrapper.wrap_task.AuthenticationParam
 import com.zhy.adapter.recyclerview.CommonAdapter
 import com.zhy.adapter.recyclerview.MultiItemTypeAdapter
 import com.zhy.adapter.recyclerview.base.ViewHolder
@@ -93,17 +84,11 @@ import org.litepal.LitePal
 import org.litepal.LitePal.where
 import org.litepal.extension.find
 import org.litepal.extension.findAll
-import org.web3j.crypto.Credentials
-import org.web3j.crypto.RawTransaction
-import org.web3j.crypto.TransactionEncoder
 import org.web3j.protocol.Web3j
 import org.web3j.protocol.http.HttpService
-import org.web3j.utils.Convert
-import org.web3j.utils.Numeric
 import walletapi.GsendTx
 import walletapi.WalletRecover
 import walletapi.Walletapi
-import java.lang.ref.WeakReference
 import java.math.BigInteger
 import java.math.RoundingMode
 import java.text.DecimalFormat
@@ -683,7 +668,8 @@ class OutActivity : BaseActivity() {
                 coin?.getpWallet()?.let {
                     val fid = result.extData.fid
                     val password = AESForPayUtil.decrypt(fid, it.fingerPassword)
-                    if (password == null) {
+                    // [SECURITY] 指纹解出的密码必须与钱包密码一致，否则会拿错误密码去解助记词/私钥
+                    if (password == null || !GoWallet.checkPasswd(password, it.password)) {
                         toast(getString(R.string.veriry_finger_opened))
                     } else {
                         toast(getString(R.string.verify_suc))
@@ -913,7 +899,21 @@ class OutActivity : BaseActivity() {
 
             }
         } else {
-            privkey = coin.getPrivkey(if (coin.chain == "POL") "ETH" else coin.chain, mnem)
+            
+            val privChain = if ("BNB" == coin.chain) {
+                //同一个钱包里ETH地址和BNB地址相同，说明BNB是用ETH方式派生的（新钱包），需用ETH私钥；否则BNB是用BNB方式派生的（旧钱包），用BNB私钥
+                val walletId = java.lang.String.valueOf(coin.getpWallet().id)
+                val ethAddress = where("chain = ? and pwallet_id = ?", "ETH", walletId)
+                    .find<Coin>().firstOrNull()?.address
+                val bnbAddress = where("chain = ? and pwallet_id = ?", "BNB", walletId)
+                    .find<Coin>().firstOrNull()?.address
+                if (!ethAddress.isNullOrEmpty() && ethAddress == bnbAddress) "ETH" else "BNB"
+            } else if ("POL" == coin.chain) {
+                "ETH"
+            } else {
+                coin.chain
+            }
+            privkey = coin.getPrivkey(privChain, mnem)
 
         }
 

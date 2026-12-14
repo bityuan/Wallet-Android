@@ -15,6 +15,7 @@ import com.fzm.walletmodule.ui.base.BaseActivity
 import com.fzm.walletmodule.ui.widget.LimitEditText
 import com.fzm.wallet.sdk.utils.GoWallet
 import com.fzm.walletmodule.databinding.ActivityCheckMnemBinding
+import com.fzm.walletmodule.utils.AppUtils
 import com.fzm.walletmodule.utils.ToastUtils
 import com.fzm.walletmodule.utils.isFastClick
 import org.greenrobot.eventbus.EventBus
@@ -40,6 +41,8 @@ class CheckMnemActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        // [SECURITY] 助记词页面禁止截屏/录屏
+        AppUtils.forbidScreenShot(window)
         ARouter.getInstance().inject(this)
         title = getString(R.string.check_mnem)
         binding.viewMnem.etMnem.setRegex(LimitEditText.REGEX_CHINESE_ENGLISH)

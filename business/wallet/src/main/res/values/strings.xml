@@ -82,6 +82,9 @@
     <string name="my_scan_toast">请将镜头对准二维码进行扫描</string>
     <string name="my_scan_image">相册</string>
     <string name="home_scan_toast">为了您能够正常使用扫一扫功能，需要获得相机和文件存储权限！</string>
+    <string name="scan_camera_permission_tip">扫一扫需要使用相机权限</string>
+    <string name="scan_camera_permission_denied">未获得相机权限，无法使用扫一扫</string>
+    <string name="scan_camera_permission_forward">相机权限已被拒绝，请在设置中开启后再使用扫一扫</string>
     <string name="config_code">请放大二维码后重试</string>
     <string name="qrcode_error">二维码识别失败，请端正相机重新扫描！</string>
     <string name="qrcode_success_sign">扫码完成,请去签名</string>
@@ -273,6 +276,8 @@
     <string name="finger_only_tip">开启失败:请前往设置 至少设置一个指纹</string>
     <string name="verify_suc">验证成功！</string>
     <string name="veriry_finger_opened">请用开启验证时录入的手指</string>
+    <string name="finger_pay_invalid_after_pwd_change">密码已修改，免密支付已关闭，请重新开启</string>
+    <string name="change_password_failed">修改密码失败，请重试</string>
     <string name="next_st">下一步</string>
     <string name="m_tip1">点击下一步，将看到钱包的助记词，请谨记以下安全点</string>
     <string name="m_tip2">如果我弄丢了助记词，我的资产将永远丢失</string>

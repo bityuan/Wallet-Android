@@ -725,8 +725,10 @@ public class ToolUtils {
         return " ≈ ￥ " + amount;
     }
 
+    private static final String KEY_LOCAL_UUID = "local_device_uuid";
+
     public static String getMyUUID(Context context) {
-        String deviceId = "Android_ID";
+        String deviceId = null;
         try {
 
             final TelephonyManager tm = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
@@ -752,7 +754,25 @@ public class ToolUtils {
             e.printStackTrace();
         }
 
-        return TextUtils.isEmpty(deviceId) ? "Android_ID" : deviceId;
+        //Android ID 都取不到时，用本地持久化的 UUID 兜底，避免所有设备返回同一个固定值
+        if (TextUtils.isEmpty(deviceId)) {
+            deviceId = getLocalUUID();
+        }
+        return deviceId;
+    }
+
+    private static String getLocalUUID() {
+        try {
+            String uuid = MMkvUtil.INSTANCE.decodeString(KEY_LOCAL_UUID);
+            if (TextUtils.isEmpty(uuid)) {
+                uuid = UUID.randomUUID().toString();
+                MMkvUtil.INSTANCE.encode(KEY_LOCAL_UUID, uuid);
+            }
+            return uuid;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return UUID.randomUUID().toString();
+        }
     }
 
 }

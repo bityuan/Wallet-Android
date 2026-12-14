@@ -1,7 +1,5 @@
 package com.fzm.wallet.sdk.alpha
 
-import com.fzm.wallet.sdk.BWallet
-import com.fzm.wallet.sdk.BWalletImpl
 import com.fzm.wallet.sdk.WalletConfiguration
 import com.fzm.wallet.sdk.base.REGEX_CHINESE
 import com.fzm.wallet.sdk.db.entity.Coin
@@ -29,7 +27,11 @@ class NormalWallet(wallet: PWallet) : BaseWallet(wallet) {
             } ?: throw ImportWalletException("助记词有误")
 
             val pubKey = GoWallet.encodeToStrings(hdWallet.newKeyPub(0))
-            val count = LitePal.where("pubkey = ?", pubKey).find<Coin>(true)
+            val count = LitePal.where(
+                "pubkey = ? and pwallet_id in (select id from pwallet where type = ?)",
+                pubKey,
+                PWallet.TYPE_NOMAL.toString()
+            ).find<Coin>(true)
 
             if (count.isNotEmpty()) {
                 throw ImportWalletException("助记词重复")
@@ -47,10 +49,6 @@ class NormalWallet(wallet: PWallet) : BaseWallet(wallet) {
                         coin.status = Coin.STATUS_ENABLE
                         coin.pubkey = pubkeyStr
                         coin.address = address
-                        if (Walletapi.TypeBtyString == coin.chain) {
-                            val bWalletImpl = BWallet.get() as BWalletImpl
-                            bWalletImpl.setBtyPrivkey(Walletapi.byteTohex(privateKey))
-                        }
                     }
                 }
                 wallet.also {

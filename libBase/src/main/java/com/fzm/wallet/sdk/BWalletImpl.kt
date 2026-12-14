@@ -17,8 +17,6 @@ internal class BWalletImpl : BWallet {
         var GO_URL = ""
     }
 
-    private var btyPrivkey: String = ""
-
 
     override fun init(
         context: Context,
@@ -57,13 +55,5 @@ internal class BWalletImpl : BWallet {
                 NormalWallet(PWallet()).init(configuration)
             }
         }
-    }
-
-    fun setBtyPrivkey(value: String) {
-        this.btyPrivkey = value
-    }
-
-    override fun getBtyPrikey(): String {
-        return btyPrivkey
     }
 }

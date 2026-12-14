@@ -2,6 +2,7 @@ package com.fzm.walletdemo.ui.adapter
 
 import android.content.Context
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
@@ -25,6 +26,8 @@ class ExploresAdapter(private val context: Context, private val list: List<Explo
             val item = list[position]
             holder.binding.tvExploreTitle.text = item.name
             holder.binding.tvExploreDes.text = item.slogan
+            //"全部"列表页不显示右箭头
+            holder.binding.ivArrow.visibility = View.GONE
             Glide.with(context).load(item.icon).apply(RequestOptions.bitmapTransform(RoundedCorners(20)))
                 .into(holder.binding.ivExplore)
         }

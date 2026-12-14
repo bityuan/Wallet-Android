@@ -68,8 +68,8 @@ ext {
             buildToolsVersion: "30.0.3",
             minSdkVersion    : 23,
             targetSdkVersion : 33,
-            versionCode      : 29200,
-            versionName      : "2.9.2"
+            versionCode      : 32000,
+            versionName      : "3.2.0"
     ]
 
     applicationId = [
